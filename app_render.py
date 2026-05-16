@@ -33,72 +33,39 @@ def api_upload():
     with open(DATA_FILE, 'w', encoding='utf-8') as f:
         f.write(csv_text)
     all_data = csv_to_dicts(csv_text)
-    return jsonify({
-        "status": "ok",
-        "rows": len(all_data),
-        "features": len(all_data[0].keys()) - 1 if all_data else 0,
-        "target": list(all_data[0].keys())[-1] if all_data else ""
-    })
+    return jsonify({"status": "ok", "rows": len(all_data)})
 
 @app.route('/api/train', methods=['POST'])
 def api_train():
     data = request.get_json()
-    model_name = data.get('model_name', '')
-    start_row = int(data.get('start_row', 0))
-    end_row = int(data.get('end_row', 0))
-    
     _, all_data = load_saved_data()
-    if not all_data:
-        return jsonify({"error": "no data"})
-    
-    train_data = all_data[start_row:end_row or len(all_data)]
-    result = train_model(model_name, train_data)
-    return jsonify(result)
+    if not all_data: return jsonify({"error": "no data"})
+    train_data = all_data[int(data.get('start_row',0)):int(data.get('end_row',0)) or len(all_data)]
+    return jsonify(train_model(data.get('model_name',''), train_data))
 
 @app.route('/api/predict', methods=['POST'])
 def api_predict():
     data = request.get_json()
-    model_id = data.get('model_id', '')
-    start_row = int(data.get('start_row', 0))
-    end_row = int(data.get('end_row', 0))
-    
     _, all_data = load_saved_data()
-    if not all_data:
-        return jsonify({"error": "no data"})
-    
-    test_data = all_data[start_row:end_row or len(all_data)]
+    if not all_data: return jsonify({"error": "no data"})
+    test_data = all_data[int(data.get('start_row',0)):int(data.get('end_row',0)) or len(all_data)]
     if test_data:
-        target_col = list(test_data[0].keys())[-1]
-        test_data = [{k:v for k,v in row.items() if k != target_col} for row in test_data]
-    
-    result = predict(model_id, test_data)
-    return jsonify(result)
+        tcol = list(test_data[0].keys())[-1]
+        test_data = [{k:v for k,v in row.items() if k!=tcol} for row in test_data]
+    return jsonify(predict(data.get('model_id',''), test_data))
 
 @app.route('/api/metrics', methods=['POST'])
 def api_metrics():
     data = request.get_json()
-    model_id = data.get('model_id', '')
-    start_row = int(data.get('start_row', 0))
-    end_row = int(data.get('end_row', 0))
-    
     _, all_data = load_saved_data()
-    if not all_data:
-        return jsonify({"error": "no data"})
-    
-    test_data = all_data[start_row:end_row or len(all_data)]
-    target_col = list(test_data[0].keys())[-1]
-    true_vals = [float(row[target_col]) for row in test_data]
-    test_data_no_target = [{k:v for k,v in row.items() if k != target_col} for row in test_data]
-    
-    pred_result = predict(model_id, test_data_no_target)
-    preds = pred_result.get('predictions', [])
-    if preds and isinstance(preds[0], dict):
-        preds = [list(p.values())[0] for p in preds]
-    preds = [float(p) for p in preds]
-    
-    n = min(len(true_vals), len(preds))
-    result = compute_metrics(true_vals[:n], preds[:n])
-    return jsonify(result)
+    if not all_data: return jsonify({"error": "no data"})
+    test_data = all_data[int(data.get('start_row',0)):int(data.get('end_row',0)) or len(all_data)]
+    tcol = list(test_data[0].keys())[-1]
+    true_vals = [float(row[tcol]) for row in test_data]
+    test_clean = [{k:v for k,v in row.items() if k!=tcol} for row in test_data]
+    preds = predict(data.get('model_id',''), test_clean).get('predictions',[])
+    if preds and isinstance(preds[0], dict): preds = [list(p.values())[0] for p in preds]
+    return jsonify(compute_metrics(true_vals[:len(preds)], [float(p) for p in preds]))
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 8000)))
